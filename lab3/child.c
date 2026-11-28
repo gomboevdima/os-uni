@@ -20,11 +20,20 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    sem_t *ready = sem_open(argv[3], 0);
+    if (ready == SEM_FAILED) {
+        const char message[] = "Не удалось открыть семафор ready\n";
+        write(STDERR_FILENO, message, sizeof(message) - 1);
+        return 1;
+    }
+
     int shm_fd = shm_open(argv[1], O_RDWR, 0);
 
     if (shm_fd == -1) {
         const char message[] = "Не удалось открыть общую память\n";
         write(STDERR_FILENO, message, sizeof(message) - 1);
+        sem_post(ready);
+        sem_close(ready);
         return 1;
     }
 
@@ -34,6 +43,8 @@ int main(int argc, char *argv[]) {
         const char message[] = "Не удалось отобразить общую память\n";
         write(STDERR_FILENO, message, sizeof(message) - 1);
         close(shm_fd);
+        sem_post(ready);
+        sem_close(ready);
         return 1;
     }
 
@@ -44,17 +55,8 @@ int main(int argc, char *argv[]) {
         write(STDERR_FILENO, message, sizeof(message) - 1);
         munmap(shared, sizeof(SharedData));
         close(shm_fd);
-        return 1;
-    }
-
-    sem_t *ready = sem_open(argv[3], 0);
-
-    if (ready == SEM_FAILED) {
-        const char message[] = "Не удалось открыть семафор ready\n";
-        write(STDERR_FILENO, message, sizeof(message) - 1);
-        munmap(shared, sizeof(SharedData));
-        sem_close(empty);
-        close(shm_fd);
+        sem_post(ready);
+        sem_close(ready);
         return 1;
     }
 
@@ -68,6 +70,7 @@ int main(int argc, char *argv[]) {
     int has_digit = 0;
     int result = 0;
     const char *error = NULL;
+    int exchange_ok = 1;
 
     while ((count = read(STDIN_FILENO, &ch, 1)) > 0) {
         if (ch >= '0' && ch <= '9') {
@@ -108,6 +111,7 @@ int main(int argc, char *argv[]) {
 
         if (ch == '\n') {
             if (send_result(shared, empty, ready, sum, 0) == -1) {
+                exchange_ok = 0;
                 error = "Не удалось передать сумму родителю\n";
                 goto cleanup;
             }
@@ -134,12 +138,14 @@ int main(int argc, char *argv[]) {
         }
         sum = (int)next_sum;
         if (send_result(shared, empty, ready, sum, 0) == -1) {
+            exchange_ok = 0;
             error = "Не удалось передать сумму родителю\n";
             goto cleanup;
         }
     }
 
     if (send_result(shared, empty, ready, 0, 1) == -1) {
+        exchange_ok = 0;
         error = "Не удалось уведомить родителя о завершении обработки\n";
     }
 
@@ -149,6 +155,10 @@ cleanup:
         while (error[length] != '\0') ++length;
         write(STDERR_FILENO, error, length);
         result = 1;
+        if (exchange_ok && send_result(shared, empty, ready, 0, -1) == -1) {
+            const char message[] = "Не удалось сообщить родителю об ошибке\n";
+            write(STDERR_FILENO, message, sizeof(message) - 1);
+        }
     }
 
     sem_close(empty);

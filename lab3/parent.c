@@ -6,8 +6,6 @@
 #include <sys/mman.h>
 #include "shared.h"
 #include <semaphore.h>
-#include <signal.h>
-#include <time.h>
 
 int write_all(int fd, const char *text, size_t length) {
     while (length > 0) {
@@ -156,6 +154,9 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    shared->sum = 0;
+    shared->finished = -1;
+
     pid_t pid = fork();
 
     if (pid == -1) {
@@ -177,6 +178,7 @@ int main(int argc, char *argv[]) {
             const char message[] = "Ошибка перенаправления стандартного ввода дочернего процесса\n";
             write(STDERR_FILENO, message, sizeof(message) - 1);
             close(fd);
+            sem_post(ready);
             return 1;
         }
 
@@ -188,52 +190,41 @@ int main(int argc, char *argv[]) {
 
         const char message[] = "Не удалось запустить child\n";
         write(STDERR_FILENO, message, sizeof(message) - 1);
+        sem_post(ready);
         return 1;
     }
 
     close(fd);
 
     int result = 0;
-    int child_reaped = 0;
-    int status = 0;
-    signal(SIGPIPE, SIG_IGN);
+    int received_end = 0;
     while (1) {
-        if (sem_trywait(ready) == -1) {
-            if (child_reaped) {
-                const char message[] = "Дочерний процесс завершился без сообщения о конце обработки\n";
-                write(STDERR_FILENO, message, sizeof(message) - 1);
-                result = 1;
-                break;
-            }
-            pid_t ended = waitpid(pid, &status, WNOHANG);
-            if (ended == -1) {
-                const char message[] = "Ошибка проверки дочернего процесса\n";
-                write(STDERR_FILENO, message, sizeof(message) - 1);
-                result = 1;
-                break;
-            }
-            if (ended == pid) {
-                child_reaped = 1;
-                continue;
-            }
-            const struct timespec pause = {0, 10000000};
-            nanosleep(&pause, NULL);
-            continue;
+        if (sem_wait(ready) == -1) {
+            const char message[] = "Ошибка ожидания результата\n";
+            write(STDERR_FILENO, message, sizeof(message) - 1);
+            result = 1;
+            break;
         }
 
-        if (shared->finished == 1) {
+        if (shared->finished != 0) {
+            if (shared->finished == -1) {
+                const char message[] = "Дочерний процесс сообщил об ошибке\n";
+                write(STDERR_FILENO, message, sizeof(message) - 1);
+                result = 1;
+            }
+            received_end = 1;
             break;
         }
 
         int sum = shared->sum;
         char text[32];
         int_to_str(sum, text);
-        if (write_all(STDOUT_FILENO, text, strlen(text)) == -1 ||
-            write_all(STDOUT_FILENO, "\n", 1) == -1) {
+        if (result == 0 &&
+            (write_all(STDOUT_FILENO, text, strlen(text)) == -1 ||
+             write_all(STDOUT_FILENO, "\n", 1) == -1)) {
             const char message[] = "Ошибка вывода суммы\n";
             write(STDERR_FILENO, message, sizeof(message) - 1);
             result = 1;
-            break;
         }
 
         if (sem_post(empty) == -1) {
@@ -244,8 +235,7 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    if (result != 0 && !child_reaped) kill(pid, SIGKILL);
-    if (!child_reaped && waitpid(pid, &status, 0) == -1) {
+    if (received_end && waitpid(pid, NULL, 0) == -1) {
         char const message[] = "Ошибка ожидания дочернего процесса\n";
         write(STDERR_FILENO, message, sizeof(message) - 1);
         munmap(shared, sizeof(SharedData));
@@ -257,7 +247,6 @@ int main(int argc, char *argv[]) {
         sem_unlink(ready_name);
         return 1;
     }
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) result = 1;
 
     munmap(shared, sizeof(SharedData));
     close(shm_fd);

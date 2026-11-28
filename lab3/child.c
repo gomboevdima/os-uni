@@ -68,9 +68,6 @@ int main(int argc, char *argv[]) {
     int sign = 1;
     int token_started = 0;
     int has_digit = 0;
-    int result = 0;
-    const char *error = NULL;
-    int exchange_ok = 1;
 
     while ((count = read(STDIN_FILENO, &ch, 1)) > 0) {
         if (ch >= '0' && ch <= '9') {
@@ -81,8 +78,17 @@ int main(int argc, char *argv[]) {
             if (sign == -1) limit = -(long long)INT_MIN;
             int digit = ch - '0';
             if (number > (limit - digit) / 10) {
-                error = "Число выходит за диапазон int\n";
-                goto cleanup;
+                const char message[] = "Число выходит за диапазон int\n";
+                write(STDERR_FILENO, message, sizeof(message) - 1);
+                if (send_result(shared, empty, ready, 0, -1) == -1) {
+                    const char notification[] = "Не удалось сообщить родителю об ошибке\n";
+                    write(STDERR_FILENO, notification, sizeof(notification) - 1);
+                }
+                sem_close(empty);
+                sem_close(ready);
+                munmap(shared, sizeof(SharedData));
+                close(shm_fd);
+                return 1;
             }
             number = number * 10 + digit;
         } else if ((ch == '-' || ch == '+') && !token_started) {
@@ -91,13 +97,31 @@ int main(int argc, char *argv[]) {
         } else if (ch == ' ' || ch == '\n' || ch == '\t' ||
                    ch == '\r' || ch == '\v' || ch == '\f') {
             if (token_started && !has_digit) {
-                error = "После знака ожидались цифры\n";
-                goto cleanup;
+                const char message[] = "После знака ожидались цифры\n";
+                write(STDERR_FILENO, message, sizeof(message) - 1);
+                if (send_result(shared, empty, ready, 0, -1) == -1) {
+                    const char notification[] = "Не удалось сообщить родителю об ошибке\n";
+                    write(STDERR_FILENO, notification, sizeof(notification) - 1);
+                }
+                sem_close(empty);
+                sem_close(ready);
+                munmap(shared, sizeof(SharedData));
+                close(shm_fd);
+                return 1;
             }
             long long next_sum = (long long)sum + number * sign;
             if (next_sum < INT_MIN || next_sum > INT_MAX) {
-                error = "Сумма выходит за диапазон int\n";
-                goto cleanup;
+                const char message[] = "Сумма выходит за диапазон int\n";
+                write(STDERR_FILENO, message, sizeof(message) - 1);
+                if (send_result(shared, empty, ready, 0, -1) == -1) {
+                    const char notification[] = "Не удалось сообщить родителю об ошибке\n";
+                    write(STDERR_FILENO, notification, sizeof(notification) - 1);
+                }
+                sem_close(empty);
+                sem_close(ready);
+                munmap(shared, sizeof(SharedData));
+                close(shm_fd);
+                return 1;
             }
             sum = (int)next_sum;
             number = 0;
@@ -105,15 +129,28 @@ int main(int argc, char *argv[]) {
             token_started = 0;
             has_digit = 0;
         } else {
-            error = "Недопустимый символ во входном файле\n";
-            goto cleanup;
+            const char message[] = "Недопустимый символ во входном файле\n";
+            write(STDERR_FILENO, message, sizeof(message) - 1);
+            if (send_result(shared, empty, ready, 0, -1) == -1) {
+                const char notification[] = "Не удалось сообщить родителю об ошибке\n";
+                write(STDERR_FILENO, notification, sizeof(notification) - 1);
+            }
+            sem_close(empty);
+            sem_close(ready);
+            munmap(shared, sizeof(SharedData));
+            close(shm_fd);
+            return 1;
         }
 
         if (ch == '\n') {
             if (send_result(shared, empty, ready, sum, 0) == -1) {
-                exchange_ok = 0;
-                error = "Не удалось передать сумму родителю\n";
-                goto cleanup;
+                const char message[] = "Не удалось передать сумму родителю\n";
+                write(STDERR_FILENO, message, sizeof(message) - 1);
+                sem_close(empty);
+                sem_close(ready);
+                munmap(shared, sizeof(SharedData));
+                close(shm_fd);
+                return 1;
             }
             sum = 0;
             has_data = 0;
@@ -121,49 +158,73 @@ int main(int argc, char *argv[]) {
     }
 
     if (count == -1) {
-        error = "Ошибка чтения входного файла\n";
-        goto cleanup;
+        const char message[] = "Ошибка чтения входного файла\n";
+        write(STDERR_FILENO, message, sizeof(message) - 1);
+        if (send_result(shared, empty, ready, 0, -1) == -1) {
+            const char notification[] = "Не удалось сообщить родителю об ошибке\n";
+            write(STDERR_FILENO, notification, sizeof(notification) - 1);
+        }
+        sem_close(empty);
+        sem_close(ready);
+        munmap(shared, sizeof(SharedData));
+        close(shm_fd);
+        return 1;
     }
 
     if (token_started && !has_digit) {
-        error = "После знака ожидались цифры\n";
-        goto cleanup;
+        const char message[] = "После знака ожидались цифры\n";
+        write(STDERR_FILENO, message, sizeof(message) - 1);
+        if (send_result(shared, empty, ready, 0, -1) == -1) {
+            const char notification[] = "Не удалось сообщить родителю об ошибке\n";
+            write(STDERR_FILENO, notification, sizeof(notification) - 1);
+        }
+        sem_close(empty);
+        sem_close(ready);
+        munmap(shared, sizeof(SharedData));
+        close(shm_fd);
+        return 1;
     }
 
     if (has_data) {
         long long next_sum = (long long)sum + number * sign;
         if (next_sum < INT_MIN || next_sum > INT_MAX) {
-            error = "Сумма выходит за диапазон int\n";
-            goto cleanup;
+            const char message[] = "Сумма выходит за диапазон int\n";
+            write(STDERR_FILENO, message, sizeof(message) - 1);
+            if (send_result(shared, empty, ready, 0, -1) == -1) {
+                const char notification[] = "Не удалось сообщить родителю об ошибке\n";
+                write(STDERR_FILENO, notification, sizeof(notification) - 1);
+            }
+            sem_close(empty);
+            sem_close(ready);
+            munmap(shared, sizeof(SharedData));
+            close(shm_fd);
+            return 1;
         }
         sum = (int)next_sum;
         if (send_result(shared, empty, ready, sum, 0) == -1) {
-            exchange_ok = 0;
-            error = "Не удалось передать сумму родителю\n";
-            goto cleanup;
+            const char message[] = "Не удалось передать сумму родителю\n";
+            write(STDERR_FILENO, message, sizeof(message) - 1);
+            sem_close(empty);
+            sem_close(ready);
+            munmap(shared, sizeof(SharedData));
+            close(shm_fd);
+            return 1;
         }
     }
 
     if (send_result(shared, empty, ready, 0, 1) == -1) {
-        exchange_ok = 0;
-        error = "Не удалось уведомить родителя о завершении обработки\n";
-    }
-
-cleanup:
-    if (error != NULL) {
-        size_t length = 0;
-        while (error[length] != '\0') ++length;
-        write(STDERR_FILENO, error, length);
-        result = 1;
-        if (exchange_ok && send_result(shared, empty, ready, 0, -1) == -1) {
-            const char message[] = "Не удалось сообщить родителю об ошибке\n";
-            write(STDERR_FILENO, message, sizeof(message) - 1);
-        }
+        const char message[] = "Не удалось уведомить родителя о завершении обработки\n";
+        write(STDERR_FILENO, message, sizeof(message) - 1);
+        sem_close(empty);
+        sem_close(ready);
+        munmap(shared, sizeof(SharedData));
+        close(shm_fd);
+        return 1;
     }
 
     sem_close(empty);
     sem_close(ready);
     munmap(shared, sizeof(SharedData));
     close(shm_fd);
-    return result;
+    return 0;
 }

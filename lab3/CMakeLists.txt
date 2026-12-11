@@ -8,7 +8,6 @@ add_executable(parent parent.c)
 add_executable(child child.c)
 add_dependencies(parent child)
 
-# Для POSIX-семафоров при сборке на Linux.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Threads REQUIRED)
     target_link_libraries(parent PRIVATE Threads::Threads rt)

@@ -1,0 +1,27 @@
+{
+  "max_parallel": 2,
+  "barriers": [],
+  "jobs": [
+    {
+      "id": 1,
+      "command": "echo Job 1",
+      "dependencies": [
+        2
+      ]
+    },
+    {
+      "id": 2,
+      "command": "echo Job 2",
+      "dependencies": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "command": "echo Job 3",
+      "dependencies": [
+        2
+      ]
+    }
+  ]
+}

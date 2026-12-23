@@ -1,0 +1,24 @@
+{
+  "max_parallel": 2,
+  "barriers": [],
+  "jobs": [
+    {
+      "id": 1,
+      "command": "sleep 1; exit 1",
+      "dependencies": []
+    },
+    {
+      "id": 2,
+      "command": "sleep 10; echo UNEXPECTED_LONG_JOB_FINISHED",
+      "dependencies": []
+    },
+    {
+      "id": 3,
+      "command": "echo UNEXPECTED_FINAL_JOB",
+      "dependencies": [
+        1,
+        2
+      ]
+    }
+  ]
+}
